@@ -1,4 +1,4 @@
-﻿# Shop - Blinkut Backend
+# Shop - Blinkut Backend
 
 Spring Boot backend for a quick-commerce store: store products, cart reservation, checkout, orders, and a signed payment webhook.
 
@@ -7,6 +7,8 @@ Spring Boot backend for a quick-commerce store: store products, cart reservation
 ```powershell
 $env:WEBHOOK_SECRET="your-webhook-secret"
 .\mvnw.cmd spring-boot:run
+```
+
 ## Environment variables
 
 | Name | Purpose |
@@ -33,3 +35,4 @@ $env:WEBHOOK_SECRET="your-webhook-secret"
 ## Tech
 
 Java, Spring Boot, Spring Data JPA, H2 file database.
+

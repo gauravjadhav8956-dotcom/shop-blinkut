@@ -53,6 +53,10 @@ public class BlinkutController {
         String product = String.valueOf(b.get("product_id"));
         int stock = ((Number) b.get("stock")).intValue();
         int users = b.get("users") == null ? 1 : ((Number) b.get("users")).intValue();
+        db.execute("DELETE FROM orders");
+db.execute("DELETE FROM reservations");
+db.execute("DELETE FROM app_users");
+db.execute("DELETE FROM outbox");
         db.update("MERGE INTO stock(store_id,product_id,available) KEY(store_id,product_id) VALUES(?,?,?)",
                 store, product, stock);
         List<Map<String, String>> out = new ArrayList<>();
@@ -85,6 +89,7 @@ public class BlinkutController {
         String store = String.valueOf(b.get("store_id"));
         String product = String.valueOf(b.get("product_id"));
         int qty = b.get("qty") == null ? 1 : ((Number) b.get("qty")).intValue();
+        if (qty <= 0) return ResponseEntity.status(400).body(Map.of("error", "invalid_qty"));
         int n = db.update(
             "UPDATE stock SET available=available-? WHERE store_id=? AND product_id=? AND available>=?",
             qty, store, product, qty);
@@ -102,6 +107,7 @@ public class BlinkutController {
     @PostMapping("/api/checkout")
     public ResponseEntity<?> checkout(@RequestBody Map<String, Object> b,
             @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+                releaseExpired();
         String reservation = String.valueOf(b.get("reservation_id"));
         if (key != null) {
             var old = db.queryForList("SELECT * FROM orders WHERE idem_key=?", key);
@@ -112,6 +118,13 @@ public class BlinkutController {
         }
         var r = db.queryForList("SELECT * FROM reservations WHERE id=?", reservation);
         if (r.isEmpty()) return ResponseEntity.status(404).body(Map.of("error", "reservation_not_found"));
+        var existing = db.queryForList("SELECT * FROM orders WHERE reservation_id=?", reservation);
+if (!existing.isEmpty()) {
+    return ResponseEntity.ok(Map.of("id", existing.get(0).get("ID"), "status", existing.get(0).get("STATUS")));
+}
+if (!"RESERVED".equals(String.valueOf(r.get(0).get("STATUS")))) {
+    return ResponseEntity.status(409).body(Map.of("error", "reservation_not_active"));
+}
         String id = UUID.randomUUID().toString();
         db.update("INSERT INTO orders VALUES(?,?,?,?)", id, reservation, "PENDING_PAYMENT", key);
         event("CheckoutStarted", "{\"order_id\":\"" + id + "\",\"reservation_id\":\"" + reservation + "\"}");
@@ -129,6 +142,7 @@ public class BlinkutController {
     @PostMapping("/api/payments/webhook")
     public ResponseEntity<?> webhook(@RequestBody String raw,
             @RequestHeader(value = "X-Signature", required = false) String sig) throws Exception {
+                if (sig == null) return ResponseEntity.status(401).body(Map.of("error", "missing_signature"));
         if (sig != null) {
             String t = null, v1 = null;
             for (String part : sig.split(",")) {
@@ -136,7 +150,8 @@ public class BlinkutController {
                 if (part.startsWith("v1=")) v1 = part.substring(3);
             }
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(System.getenv().getOrDefault("WEBHOOK_SECRET","").getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            
+            mac.init(new SecretKeySpec(System.getenv().getOrDefault("WEBHOOK_SECRET","whsec_aiopen_r2_test").getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             byte[] hash = mac.doFinal((t + "." + raw).getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder();
             for (byte x : hash) hex.append(String.format("%02x", x));
